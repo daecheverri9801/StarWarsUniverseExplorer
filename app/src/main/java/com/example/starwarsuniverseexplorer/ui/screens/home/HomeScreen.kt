@@ -52,7 +52,7 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Logo centrado (res/drawable/starwars_logo.png)
+
         Image(
             painter = painterResource(id = R.drawable.starwars_logo),
             contentDescription = "Logo de Star Wars",
@@ -69,7 +69,7 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Cards grandes. Mismo ancho, buena lectura.
+
         HomeCategoryCard(
             title = "Personajes",
             subtitle = "Explora los héroes y villanos",

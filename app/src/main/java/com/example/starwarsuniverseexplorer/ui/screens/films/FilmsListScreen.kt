@@ -48,7 +48,7 @@ fun FilmsListScreen(
 
     val isRefreshing = state is UiState.Loading
 
-    // Si tu VM se llama distinto (loadFilms), conserva el tuyo.
+
     LaunchedEffect(Unit) { vm.loadFilms() }
 
     Scaffold(
