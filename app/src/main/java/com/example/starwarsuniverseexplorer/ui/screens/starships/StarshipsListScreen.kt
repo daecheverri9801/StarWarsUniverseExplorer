@@ -1,0 +1,146 @@
+package com.example.starwarsuniverseexplorer.ui.screens.starships
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Divider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.starwarsuniverseexplorer.di.AppContainer
+import com.example.starwarsuniverseexplorer.ui.components.ErrorView
+import com.example.starwarsuniverseexplorer.ui.components.LoadingView
+import com.example.starwarsuniverseexplorer.ui.components.PullToRefreshBox
+import com.example.starwarsuniverseexplorer.ui.components.SimpleTopBar
+import com.example.starwarsuniverseexplorer.ui.components.StarshipCard
+import com.example.starwarsuniverseexplorer.ui.state.UiState
+import com.example.starwarsuniverseexplorer.viewmodel.StarshipsViewModel
+import com.example.starwarsuniverseexplorer.viewmodel.StarshipsViewModelFactory
+import com.example.starwarsuniverseexplorer.utils.extractSwapiId
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StarshipsListScreen(
+    onBack: () -> Unit,
+    onOpenStarship: (Int) -> Unit
+) {
+    val vm: StarshipsViewModel = viewModel(factory = StarshipsViewModelFactory(AppContainer.repository))
+    val state by vm.uiState.collectAsState()
+    val paging by vm.pagingState.collectAsState()
+
+    var query by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+
+    val isRefreshing = state is UiState.Loading
+
+    LaunchedEffect(Unit) { vm.loadFirstPage() }
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val total = layout.totalItemsCount
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+            Pair(total, lastVisible)
+        }
+            .map { (total, lastVisible) -> total > 0 && lastVisible >= total - 3 }
+            .distinctUntilChanged()
+            .collectLatest { shouldLoad ->
+                if (shouldLoad) vm.loadNextPage()
+            }
+    }
+
+    Scaffold(
+        topBar = { SimpleTopBar("Naves", true, onBack) }
+    ) { padding ->
+
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = {
+                query = ""
+                vm.loadFirstPage()
+            },
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it; vm.search(it) },
+                    modifier = Modifier.padding(16.dp),
+                    label = { Text("Buscar nave") },
+                    singleLine = true
+                )
+
+                when (val s = state) {
+                    is UiState.Loading -> LoadingView("Cargando naves...")
+                    is UiState.Error -> ErrorView(
+                        message = s.message,
+                        detail = s.cause?.message,
+                        onRetry = { vm.loadFirstPage() }
+                    )
+                    is UiState.Success -> {
+                        val ships = s.data
+
+                        if (ships.isEmpty()) {
+                            Text(
+                                text = if (query.isBlank()) "No hay naves para mostrar."
+                                else "Sin resultados para \"$query\".",
+                                modifier = Modifier.padding(16.dp)
+                            )
+                            return@PullToRefreshBox
+                        }
+
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            items(ships) { ship ->
+                                val id = ship.url.extractSwapiId()
+                                StarshipCard(
+                                    starship = ship,
+                                    onClick = { if (id != -1) onOpenStarship(id) }
+                                )
+                                Divider(modifier = Modifier.padding(vertical = 8.dp))
+                            }
+
+                            item {
+                                when {
+                                    paging.isLoadingMore -> LoadingView("Cargando más...")
+                                    paging.loadMoreError != null -> {
+                                        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                                            Text(paging.loadMoreError ?: "Error")
+                                            Button(
+                                                modifier = Modifier.padding(top = 8.dp),
+                                                onClick = { vm.retryLoadMore() }
+                                            ) { Text("Reintentar") }
+                                        }
+                                    }
+                                    !paging.canLoadMore -> Text(
+                                        text = "No hay más naves.",
+                                        modifier = Modifier.padding(vertical = 12.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
